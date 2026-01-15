@@ -32,7 +32,8 @@ import {
   Camera,
   Upload,
   Loader2,
-  FileText
+  FileText,
+  Clock
 } from 'lucide-react';
 import { GHB_SCHEDULE as INITIAL_GHB, T15_SCHEDULE as INITIAL_T15, PROJECT_DATA as INITIAL_PROJECT } from './constants';
 import { PaymentStage, ProjectSummary, ExtraExpense } from './types';
@@ -283,7 +284,10 @@ const App = () => {
 
   const [appScriptUrl, setAppScriptUrl] = useState(() => INITIAL_APP_SCRIPT_URL || localStorage.getItem('sabut_app_script_url') || '');
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'success' | 'error'>('idle');
-  const [lastSync, setLastSync] = useState<string | null>(null);
+  const [lastSync, setLastSync] = useState<string | null>(() => {
+    const saved = localStorage.getItem('sabut_last_sync');
+    return saved || null;
+  });
   const [isUploading, setIsUploading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'overview' | 'ghb' | 't15' | 'extra'>('overview');
@@ -309,6 +313,18 @@ const App = () => {
   const t15Remaining = useMemo(() => project.t15ContractTotal - t15PaidAmount, [project.t15ContractTotal, t15PaidAmount]);
   const totalNetBalance = useMemo(() => (project.difference - totalExtraExpenses), [project.difference, totalExtraExpenses]);
 
+  const getCurrentThaiTime = () => {
+    return new Date().toLocaleString('th-TH', { 
+      year: 'numeric', 
+      month: 'long', 
+      day: 'numeric', 
+      hour: '2-digit', 
+      minute: '2-digit', 
+      second: '2-digit',
+      timeZoneName: 'short'
+    });
+  };
+
   const fetchFromSheets = useCallback(async (isSilent = false) => {
     if (!appScriptUrl) return;
     if (!isSilent) setSyncStatus('syncing');
@@ -320,7 +336,12 @@ const App = () => {
       if (data.ghb) setGhbSchedule(data.ghb.map((s: any) => ({...s, id: s.id.toString()})));
       if (data.t15) setT15Schedule(data.t15.map((s: any) => ({...s, id: s.id.toString()})));
       if (data.extra) setExtraExpenses(data.extra.map((e: any) => ({...e, id: e.id.toString()})));
-      if (!isSilent) { setSyncStatus('success'); setLastSync(new Date().toLocaleTimeString()); }
+      if (!isSilent) { 
+        const time = getCurrentThaiTime();
+        setSyncStatus('success'); 
+        setLastSync(time);
+        localStorage.setItem('sabut_last_sync', time);
+      }
     } catch (e) { if (!isSilent) setSyncStatus('error'); }
   }, [appScriptUrl]);
 
@@ -344,8 +365,10 @@ const App = () => {
       };
       const payload = { project, summary, ghb: ghbSchedule, t15: t15Schedule, extra: extraExpenses };
       await fetch(appScriptUrl, { method: 'POST', body: JSON.stringify(payload), mode: 'no-cors' });
+      const time = getCurrentThaiTime();
       setSyncStatus('success');
-      setLastSync(new Date().toLocaleTimeString());
+      setLastSync(time);
+      localStorage.setItem('sabut_last_sync', time);
     } catch (e) { setSyncStatus('error'); }
   }, [appScriptUrl, project, ghbSchedule, t15Schedule, extraExpenses, ghbDrawnAmount, t15PaidAmount, totalExtraExpenses, totalNetBalance, ghbRemaining, t15Remaining, ghbCalculatedProgress, t15CalculatedProgress]);
 
@@ -448,7 +471,7 @@ const App = () => {
   };
 
   return (
-    <div className="min-h-screen pb-12 bg-slate-50">
+    <div className="min-h-screen pb-24 bg-slate-50">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30 shadow-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row justify-between items-center gap-4">
           <div className="flex items-center gap-3">
@@ -457,10 +480,10 @@ const App = () => {
             </div>
             <div>
               <h1 className="text-xl font-bold text-gray-900">{project.projectName}</h1>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 mt-1">
                 <button onClick={() => setIsEditMode(!isEditMode)} className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all ${isEditMode ? 'bg-orange-600 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}><HardHat size={10} />{isEditMode ? 'Edit Mode On' : 'View Mode'}</button>
                 <button onClick={() => setModalType('settings')} className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-400 hover:bg-gray-200 transition-all"><Settings2 size={10} /> Settings</button>
-                {appScriptUrl && <div className={`flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${syncStatus === 'syncing' ? 'bg-blue-50 text-blue-500 animate-pulse' : 'bg-gray-50 text-gray-400'}`}><Cloud size={10} /> {syncStatus === 'syncing' ? 'Syncing...' : `Synced ${lastSync || ''}`}</div>}
+                {appScriptUrl && <div className={`flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${syncStatus === 'syncing' ? 'bg-blue-50 text-blue-500 animate-pulse' : 'bg-gray-50 text-gray-400'}`}><Cloud size={10} /> {syncStatus === 'syncing' ? 'Syncing...' : 'Synced'}</div>}
               </div>
             </div>
           </div>
@@ -538,6 +561,13 @@ const App = () => {
                 </div>
               </div>
             </div>
+
+            {lastSync && (
+              <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 flex items-center justify-center gap-3 text-gray-500">
+                <Clock size={16} />
+                <span className="text-xs font-medium">อัปเดตข้อมูลล่าสุดเมื่อ: {lastSync} (ประเทศไทย)</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -636,7 +666,7 @@ const App = () => {
         </form>
       </Modal>
 
-      <div className="sm:hidden fixed bottom-4 left-4 right-4 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-2xl border border-gray-200 flex justify-center items-center z-40">
+      <div className="fixed bottom-4 left-4 right-4 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-2xl border border-gray-200 flex justify-center items-center z-40 sm:max-w-xs sm:left-auto">
         <div className="text-center"><p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">เงินสดคงเหลือปัจจุบัน</p><p className="text-lg font-bold text-indigo-600 leading-none">{formatCurrency(totalNetBalance)}</p></div>
       </div>
     </div>
@@ -645,3 +675,5 @@ const App = () => {
 
 const root = createRoot(document.getElementById('root')!);
 root.render(<App />);
+
+  
